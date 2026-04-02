@@ -122,9 +122,15 @@ LABEL, FACE, and POSITION control displayed label."
     (with-current-buffer buf
       (pcase position
         ('after
-         (move-overlay ov end-pos end-pos buf)
-         (flash--reset-overlay-decoration ov)
-         (overlay-put ov 'after-string label-str))
+         (if (and (< end-pos (point-max))
+                  (not (eq (char-after end-pos) ?\n)))
+             (progn
+               (move-overlay ov end-pos (1+ end-pos) buf)
+               (flash--reset-overlay-decoration ov)
+               (overlay-put ov 'display label-str))
+           (move-overlay ov end-pos end-pos buf)
+           (flash--reset-overlay-decoration ov)
+           (overlay-put ov 'after-string label-str)))
         ('before
          (move-overlay ov pos pos buf)
          (flash--reset-overlay-decoration ov)
