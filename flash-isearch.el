@@ -159,7 +159,7 @@ Labels are shown by default only when `flash-isearch-enabled' is non-nil."
                             ((pred integerp) flash-isearch-label-limit)
                             (_ 'single-char)))
                    (render-matches (flash-label-matches flash-isearch--state
-                                                        limit)))
+                                                        limit t)))
               (setf (flash-state-matches flash-isearch--state) render-matches))
             ;; Update display.
             (flash-highlight-update flash-isearch--state))

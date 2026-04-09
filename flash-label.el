@@ -26,17 +26,19 @@
 
 ;;; Label Functions
 
-(defun flash-label-matches (state &optional max-matches)
+(defun flash-label-matches (state &optional max-matches whole-buffer)
   "Assign labels to matches in STATE and return labeled candidates.
 Labels are assigned by distance from cursor.
 Labels that conflict with pattern continuation are skipped.
 MAX-MATCHES controls assignment limit:
 - nil: use full label capacity (single-char or two-char).
 - `single-char': limit to one-char label capacity.
-- integer: assign at most that many matches."
+- integer: assign at most that many matches.
+When WHOLE-BUFFER is non-nil, scans entire buffers for continuation
+characters so labels never conflict with off-screen pattern extensions."
   (let* ((matches (flash-state-matches state))
          (pattern (flash-state-pattern state))
-         (available-chars (flash--available-labels state pattern))
+         (available-chars (flash--available-labels state pattern whole-buffer))
          (limit (flash--resolve-label-limit available-chars max-matches))
          (sorted (flash--sort-by-distance state matches limit))
          ;; Deduplicate: keep only closest match per fold
@@ -103,28 +105,48 @@ When `flash-multi-char-labels' is nil, excess matches remain unlabeled."
       (min max-matches full-capacity))
      (t full-capacity))))
 
-(defun flash--continuation-chars (state)
+(defun flash--continuation-chars (state &optional whole-buffer)
   "Collect characters that could continue the current search pattern.
 Returns a hash table of characters.  When `flash-case-fold' is non-nil,
 stores downcased characters.
-Reads char-after end-pos of each existing match."
+When WHOLE-BUFFER is non-nil, scans entire buffers in STATE windows.
+Otherwise reads char-after end-pos of visible matches."
   (let ((chars (make-hash-table :test 'eq)))
-    (dolist (match (flash-state-matches state))
-      (let ((end (flash-match-end-pos-value match))
-            (buffer (flash-match-buffer-live match)))
-        (when (and (integerp end)
-                   (buffer-live-p buffer))
-          (with-current-buffer buffer
-            (when (< end (point-max))
-              (let ((c (char-after end)))
-                (when c
-                  (puthash (if flash-case-fold (downcase c) c)
-                           t chars))))))))
+    (if whole-buffer
+        (let ((pattern (flash-state-pattern state))
+              (case-fold-search flash-case-fold)
+              (seen-bufs (make-hash-table :test 'eq)))
+          (when (and pattern (> (length pattern) 0))
+            (dolist (win (flash-state-windows state))
+              (when (window-live-p win)
+                (let ((buf (window-buffer win)))
+                  (unless (gethash buf seen-bufs)
+                    (puthash buf t seen-bufs)
+                    (with-current-buffer buf
+                      (save-excursion
+                        (goto-char (point-min))
+                        (while (search-forward pattern nil t)
+                          (let ((c (char-after)))
+                            (when c
+                              (puthash (if flash-case-fold (downcase c) c)
+                                       t chars))))))))))))
+      (dolist (match (flash-state-matches state))
+        (let ((end (flash-match-end-pos-value match))
+              (buffer (flash-match-buffer-live match)))
+          (when (and (integerp end)
+                     (buffer-live-p buffer))
+            (with-current-buffer buffer
+              (when (< end (point-max))
+                (let ((c (char-after end)))
+                  (when c
+                    (puthash (if flash-case-fold (downcase c) c)
+                             t chars)))))))))
     chars))
 
-(defun flash--available-labels (state pattern)
+(defun flash--available-labels (state pattern &optional whole-buffer)
   "Return labels that won't conflict with PATTERN continuation.
 STATE is used to collect continuation characters from matches.
+When WHOLE-BUFFER is non-nil, scans entire buffers for continuations.
 When `flash-label-uppercase' is non-nil, includes uppercase versions."
   (let* ((base-chars (string-to-list flash-labels))
          (chars (if flash-label-uppercase
@@ -140,7 +162,7 @@ When `flash-label-uppercase' is non-nil, includes uppercase versions."
     (if (string-empty-p pattern)
         chars
       ;; Build continuation hash once, filter with O(1) lookups
-      (let ((cont-chars (flash--continuation-chars state)))
+      (let ((cont-chars (flash--continuation-chars state whole-buffer)))
         (cl-remove-if
          (lambda (char)
            ;; Uppercase labels never conflict when uppercase mode is enabled
