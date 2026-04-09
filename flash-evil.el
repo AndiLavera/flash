@@ -23,6 +23,32 @@
 ;;; Forward declarations for optional evil dependency
 
 (declare-function evil-global-set-key "evil")
+(declare-function evil-ex-make-search-pattern "evil-search")
+(declare-function evil-ex-search-activate-highlight "evil-search")
+
+(defvar evil-ex-search-pattern)
+(defvar evil-ex-search-direction)
+(defvar evil-ex-search-offset)
+(defvar evil-ex-last-was-search)
+(defvar evil-ex-search-history)
+(defvar evil-ex-search-vim-style-regexp)
+
+;;; Evil Search Integration
+
+(defun flash-evil--sync-search-pattern ()
+  "Set evil's active search pattern from the last flash pattern.
+Enables `n'/`N' to continue searching for the flash pattern."
+  (when-let ((pattern flash--last-pattern))
+    (let ((regex (regexp-quote pattern)))
+      (setq evil-ex-search-pattern
+            (let (evil-ex-search-vim-style-regexp)
+              (evil-ex-make-search-pattern regex))
+            evil-ex-search-direction 'forward
+            evil-ex-search-offset nil
+            evil-ex-last-was-search t)
+      (unless (equal regex (car evil-ex-search-history))
+        (push regex evil-ex-search-history))
+      (evil-ex-search-activate-highlight evil-ex-search-pattern))))
 
 ;;; Evil Motion
 
@@ -32,7 +58,8 @@
 Works with operators: d s <target> deletes to target.
 In visual mode: extends selection to target."
   (interactive "p")
-  (flash-jump))
+  (when (flash-jump)
+    (flash-evil--sync-search-pattern)))
 
 (defun flash-evil--define-motion ()
   "Define `flash-evil-jump' as an evil motion."
@@ -44,7 +71,8 @@ In visual mode: extends selection to target."
       :type inclusive
       :jump t
       (ignore count)
-      (flash-jump))))
+      (when (flash-jump)
+        (flash-evil--sync-search-pattern)))))
 
 (when (require 'evil nil t)
   (flash-evil--define-motion))
